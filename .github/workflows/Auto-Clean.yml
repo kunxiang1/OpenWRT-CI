@@ -4,10 +4,12 @@
 name: Auto-Clean
 
 on:
+  #本地刻意不启用定时任务：此流程会删除全部 release / tag / 历史 workflow 记录，只允许手动触发
+  #（上游已启用，同步上游时勿取消下面两行注释）
   #自动清理：每天早上5点
   #schedule:
   #  - cron: 0 21 * * *
-  #手动清理
+  #手动清理（本地唯一入口）
   workflow_dispatch:
 
 permissions: write-all

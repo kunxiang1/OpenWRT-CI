@@ -4,10 +4,12 @@
 name: Cache-Clean
 
 on:
+  #本地刻意不启用定时任务：缓存全量清空只在需要时手动执行
+  #（上游已启用，同步上游时勿取消下面两行注释）
   #自动清理：每周一早上4点
   #schedule:
   #  - cron: 0 20 * * 0
-  #手动清理
+  #手动清理（本地唯一入口）
   workflow_dispatch:
 
 permissions: write-all
