@@ -185,10 +185,17 @@ jobs:
         run: |
           cd ./wrt/
 
+          GENERAL_FILE="$GITHUB_WORKSPACE/Config/GENERAL.txt"
+          if [[ "${WRT_SOURCE,,}" == *"ponwrt"* ]]; then
+            # PonWrt 的 PON 驱动来自 pon_drivers/pon_userspace feed，GENERAL 里是 =n，必须去掉
+            grep -v '^CONFIG_FEED_pon_' "$GENERAL_FILE" > /tmp/GENERAL-PONWRT.txt
+            GENERAL_FILE="/tmp/GENERAL-PONWRT.txt"
+          fi
+
           if [[ "${WRT_CONFIG,,}" == *"test"* ]]; then
             cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt >> .config
           else
-            cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt $GITHUB_WORKSPACE/Config/GENERAL.txt >> .config
+            cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt "$GENERAL_FILE" >> .config
           fi
 
           $GITHUB_WORKSPACE/Scripts/Settings.sh
