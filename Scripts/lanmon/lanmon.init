@@ -13,6 +13,6 @@ start_service() {
 }
 
 stop_service() {
-	# procd 会回收子进程；清掉运行时状态，避免下次启动拿旧基线算出离谱速率
-	rm -rf /var/run/lanmon
+	# 只清掉差分基线，保留 acc（开机累计，tmpfs，重启设备才消失）
+	rm -f /var/run/lanmon/prev /var/run/lanmon/last /var/run/lanmon/cur /var/run/lanmon/cur.tmp
 }
