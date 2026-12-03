@@ -1,0 +1,166 @@
+'use strict';
+'require view';
+'require poll';
+'require rpc';
+
+var callGetState = rpc.declare({
+	object: 'luci.lanmon',
+	method: 'getState',
+	expect: { hosts: [] }
+});
+
+var MAXPTS = 60;        /* 2 秒一个点 → 约 2 分钟趋势 */
+var HIST = {};          /* ip -> { d: [], u: [] } */
+
+function fmtRate(v) {
+	v = Number(v) || 0;
+	var unit = ['B/s', 'KB/s', 'MB/s', 'GB/s'], i = 0;
+	while (v >= 1024 && i < unit.length - 1) { v /= 1024; i++; }
+	if (i === 0)
+		return v.toFixed(0) + ' ' + unit[i];
+	return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + unit[i];
+}
+
+function spark(vals, color) {
+	var w = 118, h = 26, i, step;
+	var max = 1;
+	for (i = 0; i < vals.length; i++)
+		if (vals[i] > max) max = vals[i];
+
+	step = w / (MAXPTS - 1);
+	var pts = [];
+	for (i = 0; i < vals.length; i++) {
+		var x = (MAXPTS - vals.length + i) * step;
+		var y = h - 1 - (vals[i] / max) * (h - 3);
+		pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+	}
+	if (!pts.length)
+		return '<span class="ifacebadge" style="opacity:.4">—</span>';
+
+	return '<svg width="' + w + '" height="' + h + '" style="display:block;overflow:visible">' +
+		'<polyline fill="none" stroke="' + color + '" stroke-width="1.4" ' +
+		'stroke-linejoin="round" points="' + pts.join(' ') + '"/></svg>';
+}
+
+function esc(s) {
+	return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+	});
+}
+
+function track(hosts) {
+	var seen = {};
+	for (var i = 0; i < hosts.length; i++) {
+		var h = hosts[i], e = HIST[h.ip] || (HIST[h.ip] = { d: [], u: [] });
+		e.d.push(Number(h.down) || 0);
+		e.u.push(Number(h.up) || 0);
+		if (e.d.length > MAXPTS) e.d.shift();
+		if (e.u.length > MAXPTS) e.u.shift();
+		seen[h.ip] = true;
+	}
+	/* 掉线主机：补零点，让曲线掉下去而不是停住 */
+	for (var ip in HIST) {
+		if (seen[ip]) continue;
+		HIST[ip].d.push(0); HIST[ip].u.push(0);
+		if (HIST[ip].d.length > MAXPTS) HIST[ip].d.shift();
+		if (HIST[ip].u.length > MAXPTS) HIST[ip].u.shift();
+	}
+}
+
+return view.extend({
+	load: function () {
+		return callGetState();
+	},
+
+	render: function (data) {
+		var self = this;
+
+		this.summary = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ _('局域网实时流量') ]),
+			E('div', { 'class': 'cbi-section-node' }, [
+				E('div', { id: 'lanmon-summary', 'class': 'cbi-value' }, [
+					E('div', { 'class': 'cbi-value-field' }, [ _('正在采集…') ])
+				])
+			])
+		]);
+
+		this.table = E('table', { 'class': 'table cbi-section-table' }, [
+			E('thead', {}, [ E('tr', { 'class': 'tr table-titles' }, [
+				E('th', { 'class': 'th' }, [ _('主机') ]),
+				E('th', { 'class': 'th' }, [ _('地址') ]),
+				E('th', { 'class': 'th', style: 'text-align:right' }, [ _('下行') ]),
+				E('th', { 'class': 'th', style: 'text-align:right' }, [ _('上行') ]),
+				E('th', { 'class': 'th', style: 'text-align:right' }, [ _('连接') ]),
+				E('th', { 'class': 'th' }, [ _('下行趋势 (2 分钟)') ]),
+				E('th', { 'class': 'th' }, [ _('上行趋势 (2 分钟)') ])
+			]) ]),
+			E('tbody', { id: 'lanmon-body' }, [])
+		]);
+
+		var node = E('div', {}, [ this.summary, this.table ]);
+
+		var self2 = this;
+		poll.add(function () {
+			return callGetState().then(function (s) {
+				self2.update(s);
+			});
+		}, 2);
+
+		/* 首屏：等节点挂到 DOM 后再填一次，避免空表 */
+		this.update(data);
+		setTimeout(function () { self2.update(data); }, 50);
+		return node;
+	},
+
+	update: function (s) {
+		s = s || {};
+		var hosts = s.hosts || [];
+		track(hosts);
+
+		var up = Number(s.total_up) || 0;
+		var down = Number(s.total_down) || 0;
+
+		var sum = document.getElementById('lanmon-summary');
+		if (sum) {
+			sum.innerHTML = '<div class="cbi-value-field">' +
+				'<span class="ifacebadge"><strong>↓ ' + fmtRate(down) + '</strong></span> ' +
+				'<span class="ifacebadge"><strong>↑ ' + fmtRate(up) + '</strong></span> ' +
+				'<span class="ifacebadge">' + hosts.length + ' ' + _('台在线') + '</span>' +
+				'<span style="opacity:.6;margin-left:6px">' +
+				_('采样间隔 2 秒，数据来自 conntrack') + '</span></div>';
+		}
+
+		var body = document.getElementById('lanmon-body');
+		if (!body) return;
+
+		if (!hosts.length) {
+			body.innerHTML = '<tr class="tr placeholder"><td class="td" colspan="7">' +
+				_('暂无流量') + '</td></tr>';
+			return;
+		}
+
+		var html = '';
+		for (var i = 0; i < hosts.length; i++) {
+			var h = hosts[i], e = HIST[h.ip] || { d: [], u: [] };
+			var name = h.host ? h.host : (h.ip === '192.168.199.1' ? _('本机（网关）') : '—');
+
+			html += '<tr class="tr">' +
+				'<td class="td">' + esc(name) + '</td>' +
+				'<td class="td"><span title="' + esc(h.mac) + '">' + esc(h.ip) + '</span>' +
+					'<br /><small style="opacity:.6">' + esc(h.mac || '') + '</small></td>' +
+				'<td class="td" style="text-align:right;white-space:nowrap">' +
+					'<strong style="color:#2e7d32">' + fmtRate(h.down) + '</strong></td>' +
+				'<td class="td" style="text-align:right;white-space:nowrap">' +
+					'<strong style="color:#1565c0">' + fmtRate(h.up) + '</strong></td>' +
+				'<td class="td" style="text-align:right">' + (h.conns || 0) + '</td>' +
+				'<td class="td">' + spark(e.d, '#2e7d32') + '</td>' +
+				'<td class="td">' + spark(e.u, '#1565c0') + '</td>' +
+			'</tr>';
+		}
+		body.innerHTML = html;
+	},
+
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null
+});
