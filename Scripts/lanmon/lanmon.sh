@@ -96,3 +96,7 @@ END {
 }' /proc/net/nf_conntrack > "$DIR/state.json.tmp" 2>/dev/null
 
 mv -f "$DIR/state.json.tmp" "$DIR/state.json"
+
+# 同时发布一份静态 JSON 到 /www，供 LuCI 页面在 ubus 通道不可用时直接读取
+cp -f "$DIR/state.json" /www/lanmon.json 2>/dev/null
+chmod 644 /www/lanmon.json 2>/dev/null
