@@ -228,6 +228,27 @@ jobs:
             cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt "$GENERAL_FILE" >> .config
           fi
 
+          # ---- nlbwmon 默认配置修复（ponwrt 专用）----
+          # 上游 luci-app-nlbwmon 默认写的是 option local_network 'lan'，
+          # 但 init 脚本用 config_list_foreach 读它，必须是 list，否则 -s 子网参数缺失，
+          # nlbwmon 收不到任何 conntrack 事件 → 面板恒为空。用 uci-defaults 首次开机修正。
+          if [[ "${WRT_SOURCE,,}" == *"ponwrt"* ]]; then
+            mkdir -p files/etc/uci-defaults
+            cat > files/etc/uci-defaults/99-nlbwmon-fix <<'UCI_EOF'
+#!/bin/sh
+[ -f /etc/config/nlbwmon ] || exit 0
+ln=$(uci -q get nlbwmon.@nlbwmon[0].local_network)
+if [ -n "$ln" ]; then
+  uci -q delete nlbwmon.@nlbwmon[0].local_network
+  for n in $ln; do uci -q add_list nlbwmon.@nlbwmon[0].local_network="$n"; done
+  uci commit nlbwmon
+fi
+exit 0
+UCI_EOF
+            chmod 0755 files/etc/uci-defaults/99-nlbwmon-fix
+            echo "[nlbwmon] uci-defaults 修复已注入"
+          fi
+
           $GITHUB_WORKSPACE/Scripts/Settings.sh
           $GITHUB_WORKSPACE/.github/scripts/prepare-build-host.sh
 
