@@ -23,14 +23,18 @@ function fetchJson() {
 
 function getState() {
 	return callGetState().then(function (s) {
-		if (s && s.hosts && s.hosts.length)
+		if (s && s.hosts && s.hosts.length) {
+			s.__src = 'ubus';
 			return s;
+		}
 		return fetchJson().then(function (f) {
 			if (f && f.hosts && f.hosts.length) {
 				f.__src = 'file';
 				return f;
 			}
-			return s || f || { hosts: [] };
+			s = s || {};
+			s.__src = 'ubus-empty';
+			return s;
 		});
 	}).catch(function (e) {
 		return fetchJson().then(function (f) {
@@ -198,8 +202,11 @@ return view.extend({
 					'<span style="opacity:.85">' + hosts.length + ' ' + _('台在线') + '</span>' +
 					'<span style="color:#2e7d32">' + _('累计') + ' ↓ ' + fmtBytes(cumDown) + '</span>' +
 					'<span style="color:#1565c0">' + _('累计') + ' ↑ ' + fmtBytes(cumUp) + '</span>' +
-					'<span style="opacity:.5;font-size:.9em">' +
-					_('采样间隔 2 秒，累计自服务启动') + '</span></div>';
+					'<span style="opacity:.45;font-size:.85em">' +
+					_('采样间隔 2 秒') + ' · ' +
+					(s.__src === 'file' ? _('数据源：静态文件') :
+					 (s.__src === 'ubus-empty' ? _('数据源：ubus（空）') : _('数据源：ubus'))) +
+					'</span></div>';
 		}
 
 		var body = document.getElementById('lanmon-body');
