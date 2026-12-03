@@ -191,6 +191,16 @@ jobs:
             echo "not a ponwrt config, skip"
           fi
 
+      - name: Custom Lanmon Package
+        run: |
+          cd ./wrt/
+
+          if [[ "${WRT_CONFIG,,}" == *"ponwrt"* ]]; then
+            bash "$GITHUB_WORKSPACE/Scripts/Add-Lanmon.sh"
+          else
+            echo "not a ponwrt config, skip"
+          fi
+
       - name: Patch Pon Driver
         run: |
           cd ./wrt/
