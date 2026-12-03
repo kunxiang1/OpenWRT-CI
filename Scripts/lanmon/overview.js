@@ -55,6 +55,15 @@ function fmtRate(v) {
 	return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + unit[i];
 }
 
+function fmtBytes(v) {
+	v = Number(v) || 0;
+	var unit = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+	while (v >= 1024 && i < unit.length - 1) { v /= 1024; i++; }
+	if (i === 0)
+		return v.toFixed(0) + ' ' + unit[i];
+	return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + unit[i];
+}
+
 function spark(vals, color) {
 	var w = 118, h = 26, i, step;
 	var max = 1;
@@ -155,10 +164,25 @@ return view.extend({
 	update: function (s) {
 		s = s || {};
 		var hosts = s.hosts || [];
+		var now = Date.now();
+
+		/* 抗抖动：偶发读到空快照（原子替换瞬间/解析失败）时，短时间内保留上一帧，
+		   避免页面每隔几秒闪回 0 */
+		if (!hosts.length && this._lastGood && (now - this._lastGoodAt) < 10000) {
+			s = this._lastGood;
+			hosts = s.hosts || [];
+		}
+		else if (hosts.length) {
+			this._lastGood = s;
+			this._lastGoodAt = now;
+		}
+
 		track(hosts);
 
 		var up = Number(s.total_up) || 0;
 		var down = Number(s.total_down) || 0;
+		var cumUp = Number(s.cum_up) || 0;
+		var cumDown = Number(s.cum_down) || 0;
 
 		var sum = document.getElementById('lanmon-summary');
 		if (sum) {
@@ -166,14 +190,16 @@ return view.extend({
 				sum.innerHTML = '<div style="color:#c62828">' +
 					_('采集失败') + '：' + esc(s.error) + '</div>';
 			else
-				/* 一行显示：总下行 / 总上行 / 在线台数 / 说明 */
+				/* 一行显示：实时下行 / 实时上行 / 在线台数 / 累计 / 说明 */
 				sum.innerHTML = '<div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:18px;' +
 					'line-height:1.6">' +
 					'<span>↓ <strong style="font-size:1.15em;color:#2e7d32">' + fmtRate(down) + '</strong></span>' +
 					'<span>↑ <strong style="font-size:1.15em;color:#1565c0">' + fmtRate(up) + '</strong></span>' +
 					'<span style="opacity:.85">' + hosts.length + ' ' + _('台在线') + '</span>' +
+					'<span style="color:#2e7d32">' + _('累计') + ' ↓ ' + fmtBytes(cumDown) + '</span>' +
+					'<span style="color:#1565c0">' + _('累计') + ' ↑ ' + fmtBytes(cumUp) + '</span>' +
 					'<span style="opacity:.5;font-size:.9em">' +
-					_('采样间隔 2 秒，数据来自 conntrack') + '</span></div>';
+					_('采样间隔 2 秒，累计自服务启动') + '</span></div>';
 		}
 
 		var body = document.getElementById('lanmon-body');
