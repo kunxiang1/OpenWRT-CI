@@ -69,7 +69,9 @@ function track(hosts) {
 
 return view.extend({
 	load: function () {
-		return callGetState();
+		return callGetState().catch(function (e) {
+			return { error: String((e && (e.message || e)) || 'RPC failed') };
+		});
 	},
 
 	render: function (data) {
@@ -103,8 +105,12 @@ return view.extend({
 		poll.add(function () {
 			return callGetState().then(function (s) {
 				self2.update(s);
+			}).catch(function (e) {
+				self2.update({ error: String((e && (e.message || e)) || 'RPC failed') });
 			});
 		}, 2);
+		if (typeof poll.start === 'function')
+			poll.start();
 
 		/* 首屏：等节点挂到 DOM 后再填一次，避免空表 */
 		this.update(data);
@@ -122,12 +128,18 @@ return view.extend({
 
 		var sum = document.getElementById('lanmon-summary');
 		if (sum) {
-			sum.innerHTML = '<div class="cbi-value-field">' +
-				'<span class="ifacebadge"><strong>↓ ' + fmtRate(down) + '</strong></span> ' +
-				'<span class="ifacebadge"><strong>↑ ' + fmtRate(up) + '</strong></span> ' +
-				'<span class="ifacebadge">' + hosts.length + ' ' + _('台在线') + '</span>' +
-				'<span style="opacity:.6;margin-left:6px">' +
-				_('采样间隔 2 秒，数据来自 conntrack') + '</span></div>';
+			if (s.error)
+				sum.innerHTML = '<div style="color:#c62828">' +
+					_('采集失败') + '：' + esc(s.error) + '</div>';
+			else
+				/* 一行显示：总下行 / 总上行 / 在线台数 / 说明 */
+				sum.innerHTML = '<div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:18px;' +
+					'line-height:1.6">' +
+					'<span>↓ <strong style="font-size:1.15em;color:#2e7d32">' + fmtRate(down) + '</strong></span>' +
+					'<span>↑ <strong style="font-size:1.15em;color:#1565c0">' + fmtRate(up) + '</strong></span>' +
+					'<span style="opacity:.85">' + hosts.length + ' ' + _('台在线') + '</span>' +
+					'<span style="opacity:.5;font-size:.9em">' +
+					_('采样间隔 2 秒，数据来自 conntrack') + '</span></div>';
 		}
 
 		var body = document.getElementById('lanmon-body');
