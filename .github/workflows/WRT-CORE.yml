@@ -181,6 +181,16 @@ jobs:
           $GITHUB_WORKSPACE/Scripts/Handles.sh
           $GITHUB_WORKSPACE/.github/scripts/prepare-i2c-tools.sh
 
+      - name: Custom Airoha NPU Package
+        run: |
+          cd ./wrt/
+
+          if [[ "${WRT_CONFIG,,}" == *"ponwrt"* ]]; then
+            bash "$GITHUB_WORKSPACE/Scripts/Add-AirohaNpu.sh"
+          else
+            echo "not a ponwrt config, skip"
+          fi
+
       - name: Patch Pon Driver
         run: |
           cd ./wrt/
