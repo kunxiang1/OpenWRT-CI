@@ -9,6 +9,40 @@ var callGetState = rpc.declare({
 	expect: { hosts: [] }
 });
 
+/* 备用通道：守护进程会把同一份数据发布到 /lanmon.json。
+   ubus 偶尔会因会话 ACL 未刷新返回空结果（表现为“成功但没数据”），这时走静态文件。 */
+function fetchJson() {
+	if (typeof fetch !== 'function')
+		return Promise.resolve({ hosts: [] });
+	return fetch('/lanmon.json', { cache: 'no-store' }).then(function (r) {
+		return r.ok ? r.json() : { hosts: [] };
+	}).catch(function () {
+		return { hosts: [] };
+	});
+}
+
+function getState() {
+	return callGetState().then(function (s) {
+		if (s && s.hosts && s.hosts.length)
+			return s;
+		return fetchJson().then(function (f) {
+			if (f && f.hosts && f.hosts.length) {
+				f.__src = 'file';
+				return f;
+			}
+			return s || f || { hosts: [] };
+		});
+	}).catch(function (e) {
+		return fetchJson().then(function (f) {
+			if (f && f.hosts && f.hosts.length) {
+				f.__src = 'file';
+				return f;
+			}
+			return { error: String((e && (e.message || e)) || 'RPC failed') };
+		});
+	});
+}
+
 var MAXPTS = 60;        /* 2 秒一个点 → 约 2 分钟趋势 */
 var HIST = {};          /* ip -> { d: [], u: [] } */
 
@@ -69,7 +103,7 @@ function track(hosts) {
 
 return view.extend({
 	load: function () {
-		return callGetState().catch(function (e) {
+		return getState().catch(function (e) {
 			return { error: String((e && (e.message || e)) || 'RPC failed') };
 		});
 	},
@@ -103,7 +137,7 @@ return view.extend({
 
 		var self2 = this;
 		poll.add(function () {
-			return callGetState().then(function (s) {
+			return getState().then(function (s) {
 				self2.update(s);
 			}).catch(function (e) {
 				self2.update({ error: String((e && (e.message || e)) || 'RPC failed') });
