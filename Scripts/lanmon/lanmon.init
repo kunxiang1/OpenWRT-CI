@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# lanmon - 局域网实时流量采样服务
+USE_PROCD=1
+START=99
+STOP=10
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/bin/lanmon-daemon.sh
+	procd_set_param respawn 3600 5 5
+	procd_set_param nice 5
+	procd_close_instance
+}
+
+stop_service() {
+	# procd 会回收子进程；清掉运行时状态，避免下次启动拿旧基线算出离谱速率
+	rm -rf /var/run/lanmon
+}
